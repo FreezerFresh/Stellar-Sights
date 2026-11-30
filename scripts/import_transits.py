@@ -1,117 +1,364 @@
+from datetime import datetime, timezone
+from io import StringIO
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import urlopen
+import json
+import math
+import sqlite3
 
 import pandas as pd
-import sqlite3
-from urllib.parse import urlencode
 
-# STEP 1: NASA Transit Service API
 
-base_url = "https://exoplanetarchive.ipac.caltech.edu/cgi-bin/TransitSearch/nph-transits-api"
+# STEP 1: Project configuration
 
-# Connect to our SQLite database
-connection = sqlite3.connect("data/stellar_sights.db")
-cursor = connection.cursor()
+base_url = (
+    "https://exoplanetarchive.ipac.caltech.edu/"
+    "cgi-bin/TransitSearch/nph-transits-api"
+)
 
-# Retrieve all 21 planet names
-cursor.execute("""
-SELECT pl_name
-FROM exoplanets
-ORDER BY pl_name
-""")
+data_dir = Path(__file__).resolve().parent.parent / "data"
 
-planets = [row[0] for row in cursor.fetchall()]
+db_path = data_dir / "stellar_sights.db"
+csv_path = data_dir / "nph-transits-api.csv"
 
-connection.close()
-
-print("Total planets:", len(planets))
-
-for planet in planets:
-    print(planet)
+past_count = 3
+upcoming_count = 3
 
 columns = [
     "planetname",
-    "midpointcalendar", 
+    "midpointcalendar",
     "midpointjd",
     "propmidpointunc",
     "refname",
     "isdefault"
 ]
 
-all_transits = []
+output_columns = columns + ["event_type"]
 
-# STEP 2: Download transit predictions
 
-for planet in planets:
+# STEP 2: Retrieve the curated exoplanet catalog
 
-    print("Downloading transit predictions for:", planet)
+def get_planets():
+
+    if not db_path.is_file():
+        raise RuntimeError("Stellar Sights database was not found.")
+
+    with sqlite3.connect(db_path) as connection:
+
+        planets = connection.execute("""
+            SELECT pl_name, pl_orbper
+            FROM exoplanets
+            ORDER BY pl_name
+        """).fetchall()
+
+    names = [name for name, period in planets]
+
+    if len(names) != 21 or len(set(names)) != 21:
+        raise RuntimeError(
+            "Expected 21 unique exoplanets in the catalog."
+        )
+
+    return planets
+
+
+# STEP 3: Request transit predictions from NASA
+
+def request_predictions(planet, begin_jd, end_jd):
 
     url = base_url + "?" + urlencode({
         "sname": planet,
-        "nextTransit": 1,
+        "begin": begin_jd,
+        "end": end_jd,
+        "default_ephem": 1,
         "format": "csv"
     })
 
+    with urlopen(url, timeout=120) as response:
+
+        raw = response.read().decode(
+            "utf-8-sig",
+            errors="replace"
+        )
+
+    # NASA can return a JSON error even when CSV is requested.
     try:
-        df = pd.read_csv(url)
+        result = json.loads(raw)
 
-        if df.empty:
-            print("No transit predictions available for:", planet)
-            continue
+    except json.JSONDecodeError:
+        result = None
+
+    if isinstance(result, dict):
+
+        message = result.get(
+            "msg",
+            "Unexpected JSON response from NASA."
+        )
+
+        raise RuntimeError(
+            f"NASA Transit Service: {message}"
+        )
+
+    if not raw.strip():
+        raise RuntimeError("NASA returned an empty response.")
+
+    df = pd.read_csv(StringIO(raw))
+
+    missing = set(columns) - set(df.columns)
+
+    if missing:
+        raise RuntimeError(
+            f"NASA response is missing columns: {sorted(missing)}"
+        )
+
+    return df
 
 
-        df = df[columns].copy()
+# STEP 4: Select past and upcoming predicted midpoints
 
-        df["event_type"] = "predicted"
+def get_events(planet, period, now_jd):
 
-        all_transits.append(df)
+    period = float(period)
 
-        print("Records retrieved:", len(df))
+    if not math.isfinite(period) or period <= 0:
+        raise ValueError(
+            f"Invalid orbital period for {planet}."
+        )
+
+    window = max(past_count, upcoming_count) + 1
+
+    begin_jd = now_jd - (window * period)
+    end_jd = now_jd + (window * period)
+
+    df = request_predictions(
+        planet,
+        begin_jd,
+        end_jd
+    )
+
+    df = df.loc[
+        df["planetname"] == planet,
+        columns
+    ].copy()
+
+    df["midpointjd"] = pd.to_numeric(
+        df["midpointjd"],
+        errors="raise"
+    )
+
+    df = df.dropna(subset=["midpointjd"])
+
+    df = df[
+        df["midpointjd"].between(begin_jd, end_jd)
+    ]
+
+    df = (
+        df.sort_values("midpointjd")
+        .drop_duplicates(subset=["midpointjd"])
+    )
+
+    past = df[
+        df["midpointjd"] < now_jd
+    ].tail(past_count)
+
+    upcoming = df[
+        df["midpointjd"] >= now_jd
+    ].head(upcoming_count)
+
+    if len(past) != past_count or len(upcoming) != upcoming_count:
+
+        raise RuntimeError(
+            f"Incomplete predictions for {planet}: "
+            f"{len(past)} past, {len(upcoming)} upcoming."
+        )
+
+    events = pd.concat(
+        [past, upcoming],
+        ignore_index=True
+    )
+
+    events["event_type"] = "predicted"
+
+    return events[output_columns]
+
+
+# STEP 5: Validate the complete transit catalog
+
+def validate_transits(transits, planets):
+
+    expected_names = {
+        planet for planet, period in planets
+    }
+
+    expected_per_planet = past_count + upcoming_count
+
+    counts = transits.groupby("planetname").size()
+
+    if (
+        set(counts.index) != expected_names
+        or not counts.eq(expected_per_planet).all()
+        or len(transits) != len(planets) * expected_per_planet
+    ):
+        raise RuntimeError(
+            "Transit catalog validation failed."
+        )
+
+
+# STEP 6: Save the validated catalog
+
+def save_transits(transits):
+
+    temp_csv = csv_path.with_suffix(".csv.tmp")
+    backup_csv = csv_path.with_suffix(".csv.bak")
+
+    if temp_csv.exists() or backup_csv.exists():
+        raise RuntimeError(
+            "A temporary or backup transit CSV already exists. "
+            "Check it before importing again."
+        )
+
+    had_csv = csv_path.exists()
+    csv_replaced = False
+    connection = None
+
+    try:
+
+        # Prepare the new frontend CSV before changing live data.
+        transits.to_csv(temp_csv, index=False)
+
+        connection = sqlite3.connect(db_path)
+
+        # Stage the new SQLite table without replacing the live table.
+        transits.to_sql(
+            "transit_events_import",
+            connection,
+            if_exists="replace",
+            index=False
+        )
+
+        connection.execute("BEGIN IMMEDIATE")
+
+        connection.execute(
+            "DROP TABLE IF EXISTS transit_events"
+        )
+
+        connection.execute("""
+            ALTER TABLE transit_events_import
+            RENAME TO transit_events
+        """)
+
+        # Keep the previous CSV available until SQLite commits.
+        if had_csv:
+            csv_path.replace(backup_csv)
+
+        temp_csv.replace(csv_path)
+        csv_replaced = True
+
+        connection.commit()
+
+    except Exception:
+
+        if connection is not None:
+            connection.rollback()
+
+        # Restore the previous frontend CSV if publishing failed.
+        if backup_csv.exists():
+            backup_csv.replace(csv_path)
+
+        elif csv_replaced and not had_csv:
+            csv_path.unlink(missing_ok=True)
+
+        raise
+
+    finally:
+
+        if connection is not None:
+            connection.close()
+
+        temp_csv.unlink(missing_ok=True)
+
+    if backup_csv.exists():
+
+        try:
+            backup_csv.unlink()
+
+        except OSError:
+            print(
+                "Warning: import succeeded, but the old CSV "
+                "backup could not be removed."
+            )
+
+
+# STEP 7: Run the importer
+
+def main():
+
+    print("Stellar Sights Transit Import")
+
+    try:
+
+        planets = get_planets()
+
+        print("Total planets:", len(planets))
+
+        now_jd = pd.Timestamp(
+            datetime.now(timezone.utc)
+        ).to_julian_date()
+
+        all_transits = []
+
+        for planet, period in planets:
+
+            print(
+                "\nDownloading transit predictions for:",
+                planet
+            )
+
+            events = get_events(
+                planet,
+                period,
+                now_jd
+            )
+
+            all_transits.append(events)
+
+            print("Records retrieved:", len(events))
+
+        transits = pd.concat(
+            all_transits,
+            ignore_index=True
+        )
+
+        validate_transits(transits, planets)
 
     except Exception as error:
-        print("Could not retrieve data for:", planet)
+
+        print("\nTransit import FAILED.")
         print("Error:", error)
+        print("Existing transit catalog was not changed.")
 
-# STEP 3: Combine predictions
+        return 1
 
-if not all_transits:
-    print("No transit data retrieved.")
-    raise SystemExit(1)
+    print("\nTransit validation PASSED!")
 
-transits = pd.concat(all_transits, ignore_index=True)
+    try:
+        save_transits(transits)
 
-print("\nTotal transit prediction records:", len(transits))
+    except Exception as error:
 
-# Save transit predictions to CSV for the frontend
-transits.to_csv("data/nph-transits-api.csv", index=False)
-print("Transit predictions saved to CSV file")
+        print("\nCould not save the transit catalog.")
+        print("Error:", error)
+        print("Check the database and CSV before retrying.")
 
-# STEP 4: Save predictions to SQLite
+        return 1
 
-connection = sqlite3.connect("data/stellar_sights.db")
+    print("\nTransit predictions saved to SQLite and CSV.")
+    print("Total planets:", len(planets))
+    print("Total transit records:", len(transits))
+    print("\nTransit import complete!")
 
-transits.to_sql(
-    "transit_events",
-    connection,
-    if_exists="replace",
-    index=False
-)
+    return 0
 
-print("\nTransit predictions saved to SQLite!")
 
-# STEP 5: Verify saved records
-
-cursor = connection.cursor()
-
-cursor.execute("""
-SELECT planetname, COUNT(*)
-FROM transit_events
-GROUP BY planetname
-""")
-
-print("\nTransit predictions by planet:")
-
-for row in cursor.fetchall():
-    print(row)
-
-connection.close()
-
-print("\nTransit import complete!")
+if __name__ == "__main__":
+    raise SystemExit(main())

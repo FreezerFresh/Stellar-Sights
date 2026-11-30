@@ -8,17 +8,39 @@ from urllib.parse import urlencode
 # NASA Exoplanet Archive API
 base_url = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 
-# Request 20 confirmed transiting exoplanets
+# Request our 21 curated transiting exoplanets
 query = """
-SELECT TOP 20
-    pl_name,         
-    hostname,        
-    ra,              
-    dec,             
-    pl_orbper        
-FROM pscomppars      
-WHERE tran_flag = 1  
-AND pl_name != 'HD 209458 b' 
+SELECT
+    pl_name,
+    hostname,
+    ra,
+    dec,
+    pl_orbper
+FROM pscomppars
+WHERE tran_flag = 1
+AND pl_name IN (
+    '55 Cnc e',
+    'GJ 1214 b',
+    'GJ 436 b',
+    'HAT-P-1 b',
+    'HAT-P-12 b',
+    'HAT-P-13 b',
+    'HAT-P-14 b',
+    'HAT-P-17 b',
+    'HAT-P-18 b',
+    'HAT-P-26 b',
+    'HAT-P-30 b',
+    'HAT-P-32 b',
+    'HD 149026 b',
+    'HD 189733 b',
+    'HD 209458 b',
+    'HD 80606 b',
+    'TrES-4 b',
+    'WASP-12 b',
+    'WASP-15 b',
+    'WASP-17 b',
+    'WASP-18 b'
+)
 ORDER BY pl_name
 """
 
@@ -32,27 +54,28 @@ url = base_url + "?" + urlencode({
 
 df = pd.read_csv(url)
 
-# Request HD 209458 b so transit predictions can be linked to an exoplanet in our catalog
-extra_query = """
-SELECT
-    pl_name,
-    hostname,
-    ra,
-    dec,
-    pl_orbper
-FROM pscomppars
-WHERE pl_name = 'HD 209458 b'
-"""
+# Verify NASA returned exactly our requested planets
+expected = {
+    "55 Cnc e", "GJ 1214 b", "GJ 436 b",
+    "HAT-P-1 b", "HAT-P-12 b", "HAT-P-13 b",
+    "HAT-P-14 b", "HAT-P-17 b", "HAT-P-18 b",
+    "HAT-P-26 b", "HAT-P-30 b", "HAT-P-32 b",
+    "HD 149026 b", "HD 189733 b", "HD 209458 b",
+    "HD 80606 b", "TrES-4 b", "WASP-12 b",
+    "WASP-15 b", "WASP-17 b", "WASP-18 b"
+}
 
-extra_url = base_url + "?" + urlencode({
-    "query": extra_query,
-    "format": "csv"
-})
+if "pl_name" not in df.columns:
+    raise SystemExit("Import failed: planet names are missing.")
 
-extra_df = pd.read_csv(extra_url)
+received = set(df["pl_name"].dropna())
 
-# Add the planet to our existing catalog
-df = pd.concat([df, extra_df], ignore_index=True)
+if received != expected or len(df) != len(expected):
+    print("Missing planets:", expected - received)
+    print("Unexpected planets:", received - expected)
+    raise SystemExit("Import failed. Existing catalog was not changed.")
+
+print("Catalog validation PASSED!")
 
 # Remove duplicate names, if any
 df = df.drop_duplicates(subset=["pl_name"])
