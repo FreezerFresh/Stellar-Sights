@@ -11,13 +11,13 @@ base_url = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 # Request 20 confirmed transiting exoplanets
 query = """
 SELECT TOP 20
-    pl_name,         # Name of the planet
-    hostname,        # Name of the host star 
-    ra,              # Right Ascension of the host star (longitude)
-    dec,             # Declination of the host star (latitude)
-    pl_orbper        # Orbital period of the planet (days)
-FROM pscomppars      #read from the planetary parameters table
-WHERE tran_flag = 1  # Set to only include transiting planets
+    pl_name,         
+    hostname,        
+    ra,              
+    dec,             
+    pl_orbper        
+FROM pscomppars      
+WHERE tran_flag = 1  
 AND pl_name != 'HD 209458 b' 
 ORDER BY pl_name
 """
