@@ -1,0 +1,185 @@
+/* Galaxy UI - Light curve chart (used on the home page and the map page)
+   Link this AFTER home-galaxy.css / map-galaxy.css. It reuses their color
+   variables, and each one has a fallback in case a page does not define it. */
+
+.lc-host {
+    margin-top: 18px;
+}
+
+.lc-figure {
+    margin: 0;
+    padding: 14px 14px 10px;
+    text-align: center;
+    background: rgba(5, 8, 22, 0.45);
+    border: 1px solid var(--border, rgba(142, 152, 255, 0.2));
+    border-radius: 12px;
+}
+
+.lc-title {
+    margin: 0;
+    font-family: "Sora", "DM Sans", Arial, sans-serif;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text, #e9ecff);
+}
+
+.lc-subtitle {
+    display: block;
+    margin: 2px 0 8px;
+    font-size: 0.85rem;
+    color: var(--muted, #9ba5d3);
+}
+
+.lc-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* Plot area, grid and axes */
+.lc-plot-bg {
+    fill: rgba(11, 17, 48, 0.6);
+    stroke: var(--border, rgba(142, 152, 255, 0.2));
+    stroke-width: 1;
+}
+
+/* One shaded block per observing window (when samples come in separate clusters) */
+.lc-window {
+    fill: rgba(124, 108, 255, 0.1);
+}
+
+/* Marks the jump in time between two observing windows */
+.lc-break {
+    stroke: var(--border-strong, rgba(142, 152, 255, 0.45));
+    stroke-width: 1.5;
+    stroke-dasharray: 3 5;
+}
+
+.lc-grid {
+    stroke: rgba(142, 152, 255, 0.14);
+    stroke-width: 1;
+}
+
+.lc-grid--x {
+    stroke-dasharray: 2 5;
+}
+
+.lc-axis {
+    stroke: var(--border-strong, rgba(142, 152, 255, 0.45));
+    stroke-width: 1.5;
+}
+
+.lc-tick {
+    fill: var(--muted, #9ba5d3);
+    font-family: "DM Sans", Arial, sans-serif;
+    font-size: 12px;
+}
+
+.lc-tick--sub {
+    font-size: 11px;
+    opacity: 0.75;
+}
+
+.lc-axis-title {
+    fill: var(--text, #e9ecff);
+    font-family: "DM Sans", Arial, sans-serif;
+    font-size: 13px;
+}
+
+/* Normal-brightness reference line */
+.lc-baseline {
+    stroke: var(--gold, #ffd36b);
+    stroke-width: 1.5;
+    stroke-dasharray: 7 6;
+    stroke-opacity: 0.7;
+}
+
+.lc-baseline-label {
+    fill: var(--gold, #ffd36b);
+    font-family: "DM Sans", Arial, sans-serif;
+    font-size: 11px;
+    opacity: 0.85;
+}
+
+/* The curve: lines between samples, then the samples themselves */
+.lc-segment {
+    stroke: var(--cyan, #5ac9f8);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 4px rgba(90, 201, 248, 0.8));
+    animation: lc-fade-in 0.5s ease both;
+    animation-delay: calc(var(--i, 0) * 0.12s);
+}
+
+/* Big time gap between samples: dotted, so it does not read as measured data */
+.lc-gap {
+    stroke-width: 2;
+    stroke-dasharray: 1 7;
+    stroke-opacity: 0.6;
+}
+
+.lc-point {
+    fill: var(--cyan, #5ac9f8);
+    stroke: #fff;
+    stroke-width: 1.5;
+    cursor: pointer;
+    filter: drop-shadow(0 0 5px rgba(90, 201, 248, 0.9));
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.25s;
+    animation: lc-fade-in 0.5s ease both;
+    animation-delay: calc(var(--i, 0) * 0.12s);
+}
+
+.lc-point:hover {
+    transform: scale(1.5);
+}
+
+/* Deepest dip in the data */
+.lc-point--low {
+    fill: var(--gold, #ffd36b);
+    filter: drop-shadow(0 0 7px rgba(255, 211, 107, 0.95));
+}
+
+@keyframes lc-fade-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+/* Caption under the chart */
+.lc-caption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 16px;
+    margin-top: 8px;
+    font-size: 0.85rem;
+    color: var(--muted, #9ba5d3);
+}
+
+.lc-stat {
+    color: var(--gold, #ffd36b);
+}
+
+/* Loading and "no data" messages */
+.lc-empty {
+    padding: 16px;
+    text-align: center;
+    font-size: 0.95rem;
+    color: var(--muted, #9ba5d3);
+    border: 1px dashed var(--border-strong, rgba(142, 152, 255, 0.45));
+    border-radius: 12px;
+}
+
+/* Map page: give the info panel room for the chart once it is showing */
+#planet-info:has(.lc-figure) {
+    max-width: 640px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lc-segment,
+    .lc-point {
+        animation: none;
+        transition: none;
+    }
+}
