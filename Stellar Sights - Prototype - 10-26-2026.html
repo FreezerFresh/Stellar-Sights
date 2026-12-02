@@ -28,7 +28,7 @@
     </div>
 
     <div class="search-box">
-        <input type="text" id="searchInput" placeholder="Enter planet name or host star" autocomplete="off">
+        <input type="text" id="searchInput" placeholder="Enter planet name, host star or coordinates" autocomplete="off">
         <button id="searchBtn">Search</button>
     </div>
 
@@ -40,17 +40,26 @@
     <h2 id="transit-planet"></h2>
 
     <label for="event-date">Select transit date:</label>
-    <input type="date" id="event-date" value="2026-10-28">
+    <input type="date" id="event-date">
 
     <div id="transit-results" aria-live="polite"></div>
     </section>
+ <script>
+    const today = new Date();
 
-<script src="fr07.js"></script>
-<script src="Stellar Sights - Prototype - 10-26-2026 - Javascript.js"></script>
-<script src="fr07-integration.js"></script>
-<script src="fr06.js"></script>
-<script src="fr06-ui.js"></script>
-<script src="autocomplete-core.js"></script>
-<script src="autocomplete.js"></script>
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, "0");
+    const day = String(today.getDate()).padStart(2, "0");
+
+    document.getElementById("event-date").value =
+        `${year}-${month}-${day}`;
+ </script>
+ <script src="fr07.js"></script>
+ <script src="Stellar Sights - Prototype - 10-26-2026 - Javascript.js"></script>
+ <script src="fr07-integration.js"></script>
+ <script src="fr06.js"></script>
+ <script src="fr06-ui.js"></script>
+ <script src="autocomplete-core.js"></script>
+ <script src="autocomplete.js"></script>
 </body>
 </html>
