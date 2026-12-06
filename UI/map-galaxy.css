@@ -111,7 +111,7 @@ p {
     background-color: var(--void);
     background-image:
         linear-gradient(rgba(5, 8, 22, 0.55), rgba(5, 8, 22, 0.55)),
-        url("exo_image/space_gif1.gif");
+        url("../exo_image/space_gif1.gif");
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;

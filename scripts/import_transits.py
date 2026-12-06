@@ -116,6 +116,12 @@ def request_predictions(planet, begin_jd, end_jd):
 
 # STEP 4: Select past and upcoming predicted midpoints
 
+
+# STEP 4: Select distinct past and upcoming predicted midpoints
+
+
+# STEP 4: Select distinct past and upcoming predicted midpoints
+
 def get_events(planet, period, now_jd):
 
     period = float(period)
@@ -125,7 +131,7 @@ def get_events(planet, period, now_jd):
             f"Invalid orbital period for {planet}."
         )
 
-    window = max(past_count, upcoming_count) + 1
+    window = max(past_count, upcoming_count) + 2
 
     begin_jd = now_jd - (window * period)
     end_jd = now_jd + (window * period)
@@ -146,40 +152,101 @@ def get_events(planet, period, now_jd):
         errors="raise"
     )
 
-    df = df.dropna(subset=["midpointjd"])
+    df["isdefault"] = pd.to_numeric(
+        df["isdefault"],
+        errors="coerce"
+    )
+
+    df = df.dropna(
+        subset=["midpointjd", "refname"]
+    )
 
     df = df[
         df["midpointjd"].between(begin_jd, end_jd)
     ]
 
-    df = (
-        df.sort_values("midpointjd")
-        .drop_duplicates(subset=["midpointjd"])
-    )
+    candidates = []
 
-    past = df[
-        df["midpointjd"] < now_jd
-    ].tail(past_count)
+    # Group predictions by published reference
+    for reference, group in df.groupby("refname"):
 
-    upcoming = df[
-        df["midpointjd"] >= now_jd
-    ].head(upcoming_count)
-
-    if len(past) != past_count or len(upcoming) != upcoming_count:
-
-        raise RuntimeError(
-            f"Incomplete predictions for {planet}: "
-            f"{len(past)} past, {len(upcoming)} upcoming."
+        group = (
+            group.sort_values("midpointjd")
+            .drop_duplicates(subset=["midpointjd"])
         )
 
-    events = pd.concat(
-        [past, upcoming],
-        ignore_index=True
+        past = group[
+            group["midpointjd"] < now_jd
+        ].tail(past_count)
+
+        upcoming = group[
+            group["midpointjd"] >= now_jd
+        ].head(upcoming_count)
+
+        if len(past) != past_count:
+            continue
+
+        if len(upcoming) != upcoming_count:
+            continue
+
+        events = pd.concat(
+            [past, upcoming],
+            ignore_index=True
+        )
+
+        # Reject predictions that are too close together
+        differences = events["midpointjd"].diff().dropna()
+
+        if (differences < period * 0.5).any():
+            continue
+
+        # Prefer NASA's default reference
+        default_reference = int(
+            events["isdefault"].eq(1).all()
+        )
+
+        # Prefer lower prediction uncertainty
+        uncertainty = pd.to_numeric(
+            events["propmidpointunc"],
+            errors="coerce"
+        ).mean()
+
+        if pd.isna(uncertainty):
+            uncertainty = float("inf")
+
+        candidates.append(
+            (default_reference, uncertainty, reference, events)
+        )
+
+    if not candidates:
+
+        raise RuntimeError(
+            f"No complete set of distinct predictions for {planet}."
+        )
+
+    # Rank default references first, then lower uncertainty
+    candidates.sort(
+        key=lambda candidate: (
+            -candidate[0],
+            candidate[1],
+            candidate[2]
+        )
     )
+
+    default_reference, uncertainty, reference, events = candidates[0]
+
+    print("Reference selected:", reference)
+
+    if default_reference:
+        print("Using NASA default reference.")
+    else:
+        print("Using alternative NASA reference.")
 
     events["event_type"] = "predicted"
 
     return events[output_columns]
+
+
 
 
 # STEP 5: Validate the complete transit catalog
